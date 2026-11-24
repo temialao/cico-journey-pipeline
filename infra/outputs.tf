@@ -62,3 +62,18 @@ output "dynamodb_table_arn" {
   description = "ARN of the DynamoDB single table"
   value       = aws_dynamodb_table.records.arn
 }
+
+output "ingest_lambda_name" {
+  description = "Name of the ingest Lambda function"
+  value       = aws_lambda_function.ingest.function_name
+}
+
+output "ingest_lambda_arn" {
+  description = "ARN of the ingest Lambda function"
+  value       = aws_lambda_function.ingest.arn
+}
+
+output "ingest_log_group_name" {
+  description = "CloudWatch log group name for the ingest Lambda"
+  value       = aws_cloudwatch_log_group.ingest.name
+}
