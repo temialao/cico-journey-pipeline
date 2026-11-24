@@ -203,6 +203,7 @@ def _handle_create_export(
         row = {col: item.get(col, "") for col in EXPORT_CSV_COLUMNS}
         if isinstance(row["fare_pence"], Decimal):
             row["fare_pence"] = int(row["fare_pence"])
+        row["needs_review"] = "true" if item.get("needs_review") else "false"
         writer.writerow(row)
 
     bucket = os.environ["EXPORT_BUCKET"]

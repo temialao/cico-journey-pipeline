@@ -9,3 +9,9 @@ variable "project_prefix" {
   type        = string
   default     = "cico"
 }
+
+variable "alert_email" {
+  description = "Email address for SNS alarm and Batch failure notifications (leave empty to skip subscription)"
+  type        = string
+  default     = ""
+}

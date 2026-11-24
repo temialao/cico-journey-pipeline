@@ -319,6 +319,8 @@ def test_post_exports_writes_csv_and_returns_15_min_presigned_url(
         "fare_pence",
         "fare_type",
     }
+    review_values = {row["needs_review"] for row in rows}
+    assert review_values == {"true", "false"}
 
     logs = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
     stages = [log["stage"] for log in logs]
