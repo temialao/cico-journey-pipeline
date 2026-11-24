@@ -13,6 +13,7 @@ REQUIRED_COLUMNS = (
 )
 VALID_EVENT_TYPES = frozenset({"CHECK_IN", "CHECK_OUT"})
 FILE_STATUS_SK = "STATUS"
+RUN_STATUS_SK = "STATUS"
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,34 @@ def event_sk(customer_id: str, event_time: str, event_id: str) -> str:
 
 def file_pk(file_id: str) -> str:
     return f"FILE#{file_id}"
+
+
+def journey_pk(service_day: str) -> str:
+    return f"JOURNEYS#{service_day}"
+
+
+def journey_sk(customer_id: str, check_in_time: str) -> str:
+    return f"CUST#{customer_id}#{check_in_time}"
+
+
+def charge_pk(service_day: str) -> str:
+    return f"CHARGES#{service_day}"
+
+
+def charge_sk(customer_id: str) -> str:
+    return f"CUST#{customer_id}"
+
+
+def settlement_pk(service_day: str) -> str:
+    return f"SETTLEMENT#{service_day}"
+
+
+def settlement_sk(origin: str, destination: str) -> str:
+    return f"FLOW#{origin}-{destination}"
+
+
+def run_pk(service_day: str) -> str:
+    return f"RUN#{service_day}"
 
 
 def parse_s3_key(key: str) -> tuple[str, str, str]:
