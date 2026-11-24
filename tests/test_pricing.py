@@ -1,5 +1,11 @@
 from fares.journeys import Journey
-from fares.pricing import Fare, build_settlement, load_fares, price_customer_journeys
+from fares.pricing import (
+    Fare,
+    build_settlement,
+    load_fares,
+    price_customer_journeys,
+    price_journeys,
+)
 
 FIXTURE_FARES: dict[tuple[str, str], Fare] = {
     # Day return is cheaper and odd (600 + 600 = 1200 > 1001)
@@ -164,3 +170,19 @@ def test_load_fares_reads_reference_csv_skipping_comment() -> None:
     fares = load_fares()
     assert len(fares) == 56
     assert fares[("LDS", "SHF")] == Fare(single_pence=1180, day_return_pence=1950)
+
+
+def test_two_journeys_sharing_route_produce_one_settlement_row_with_count_two() -> None:
+    journeys = [
+        _journey("AAA", "BBB", "2026-11-18T08:00:00Z", "2026-11-18T08:30:00Z", customer_id="C001"),
+        _journey("AAA", "BBB", "2026-11-18T09:00:00Z", "2026-11-18T09:30:00Z", customer_id="C002"),
+    ]
+    priced, _ = price_journeys(journeys, FIXTURE_FARES)
+
+    settlements = build_settlement(priced)
+
+    assert len(settlements) == 1
+    assert settlements[0].origin == "AAA"
+    assert settlements[0].destination == "BBB"
+    assert settlements[0].journey_count == 2
+    assert settlements[0].revenue_pence == 1200

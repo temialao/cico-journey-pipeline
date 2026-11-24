@@ -77,3 +77,48 @@ output "ingest_log_group_name" {
   description = "CloudWatch log group name for the ingest Lambda"
   value       = aws_cloudwatch_log_group.ingest.name
 }
+
+output "ecr_repository_name" {
+  description = "Name of the ECR repository for the fare job image"
+  value       = aws_ecr_repository.fare_job.name
+}
+
+output "ecr_repository_url" {
+  description = "URL of the ECR repository for the fare job image"
+  value       = aws_ecr_repository.fare_job.repository_url
+}
+
+output "batch_compute_environment_name" {
+  description = "Name of the AWS Batch Fargate compute environment"
+  value       = aws_batch_compute_environment.fares.name
+}
+
+output "batch_job_queue_name" {
+  description = "Name of the AWS Batch fare job queue"
+  value       = aws_batch_job_queue.fares.name
+}
+
+output "batch_job_queue_arn" {
+  description = "ARN of the AWS Batch fare job queue"
+  value       = aws_batch_job_queue.fares.arn
+}
+
+output "batch_job_definition_name" {
+  description = "Name of the AWS Batch fare job definition"
+  value       = aws_batch_job_definition.fare_job.name
+}
+
+output "batch_job_definition_arn" {
+  description = "ARN of the AWS Batch fare job definition"
+  value       = aws_batch_job_definition.fare_job.arn
+}
+
+output "fare_job_log_group_name" {
+  description = "CloudWatch log group name for the AWS Batch fare job"
+  value       = aws_cloudwatch_log_group.fare_job.name
+}
+
+output "nightly_fares_rule_name" {
+  description = "Name of the EventBridge nightly schedule rule"
+  value       = aws_cloudwatch_event_rule.nightly_fares.name
+}
