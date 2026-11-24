@@ -122,3 +122,29 @@ output "nightly_fares_rule_name" {
   description = "Name of the EventBridge nightly schedule rule"
   value       = aws_cloudwatch_event_rule.nightly_fares.name
 }
+
+output "api_url" {
+  description = "Full invoke URL for the v1 data-sharing REST API"
+  value       = aws_api_gateway_stage.v1.invoke_url
+}
+
+output "api_key" {
+  description = "API key value for operator access to the data-sharing REST API"
+  value       = aws_api_gateway_api_key.operator.value
+  sensitive   = true
+}
+
+output "api_lambda_name" {
+  description = "Name of the API Lambda function"
+  value       = aws_lambda_function.api.function_name
+}
+
+output "api_lambda_arn" {
+  description = "ARN of the API Lambda function"
+  value       = aws_lambda_function.api.arn
+}
+
+output "api_log_group_name" {
+  description = "CloudWatch log group name for the API Lambda"
+  value       = aws_cloudwatch_log_group.api.name
+}
