@@ -30,6 +30,37 @@ class Event:
 class RowError:
     row_number: int
     reason: str
+    error_type: str = ""
+    value: str = ""
+
+
+def summarize_errors(errors: list[RowError], max_examples: int = 3) -> list[str]:
+    """Group row errors by error_type with counts and up to max_examples unique values."""
+    counts: dict[str, int] = {}
+    examples: dict[str, list[str]] = {}
+    order: list[str] = []
+
+    for err in errors:
+        err_type = err.error_type or err.reason.split(":", 1)[0].strip()
+        if err_type not in counts:
+            counts[err_type] = 0
+            examples[err_type] = []
+            order.append(err_type)
+        counts[err_type] += 1
+        val = err.value
+        if val and val not in examples[err_type] and len(examples[err_type]) < max_examples:
+            examples[err_type].append(val)
+
+    ranked = sorted(order, key=lambda k: (-counts[k], order.index(k)))
+    summary: list[str] = []
+    for err_type in ranked:
+        count = counts[err_type]
+        vals = examples[err_type]
+        if vals:
+            summary.append(f"{err_type} x{count} ({', '.join(vals)})")
+        else:
+            summary.append(f"{err_type} x{count}")
+    return summary
 
 
 @dataclass(frozen=True)
@@ -143,25 +174,52 @@ def validate_csv(csv_text: str, valid_stations: Collection[str]) -> ValidationRe
         event_time = (row.get("event_time") or "").strip()
 
         if not event_id:
-            errors.append(RowError(row_number=row_number, reason="missing event_id"))
+            errors.append(
+                RowError(
+                    row_number=row_number,
+                    reason="missing event_id",
+                    error_type="missing event_id",
+                )
+            )
             continue
         if not customer_id:
-            errors.append(RowError(row_number=row_number, reason="missing customer_id"))
+            errors.append(
+                RowError(
+                    row_number=row_number,
+                    reason="missing customer_id",
+                    error_type="missing customer_id",
+                )
+            )
             continue
         if event_type not in VALID_EVENT_TYPES:
             errors.append(
-                RowError(row_number=row_number, reason=f"invalid event_type: {event_type}")
+                RowError(
+                    row_number=row_number,
+                    reason=f"invalid event_type: {event_type}",
+                    error_type="invalid event_type",
+                    value=event_type,
+                )
             )
             continue
         if station_code not in valid_stations:
             errors.append(
-                RowError(row_number=row_number, reason=f"unknown station_code: {station_code}")
+                RowError(
+                    row_number=row_number,
+                    reason=f"unknown station_code: {station_code}",
+                    error_type="unknown station_code",
+                    value=station_code,
+                )
             )
             continue
         parsed_time = parse_utc_timestamp(event_time)
         if parsed_time is None:
             errors.append(
-                RowError(row_number=row_number, reason=f"invalid event_time: {event_time}")
+                RowError(
+                    row_number=row_number,
+                    reason=f"invalid event_time: {event_time}",
+                    error_type="invalid event_time",
+                    value=event_time,
+                )
             )
             continue
 

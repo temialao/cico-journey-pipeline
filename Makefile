@@ -2,7 +2,7 @@ AWS_PROFILE ?= cico
 VENV := .venv
 INFRA_DIR := infra
 
-.PHONY: install test lint plan deploy destroy upload run-fares-local push-image run-fares
+.PHONY: install test lint plan deploy destroy upload run-fares-local push-image run-fares status trace trace-run redrive rerun reset-demo
 
 install:
 	uv venv --python 3.13 --allow-existing
@@ -12,8 +12,8 @@ test:
 	$(VENV)/bin/pytest
 
 lint:
-	$(VENV)/bin/ruff check src tests
-	$(VENV)/bin/ruff format --check src tests
+	$(VENV)/bin/ruff check src ops tests
+	$(VENV)/bin/ruff format --check src ops tests
 	terraform fmt -check -recursive $(INFRA_DIR)
 
 plan:
@@ -53,3 +53,30 @@ run-fares:
 	JOB_DEF=$$(AWS_PROFILE=$(AWS_PROFILE) terraform -chdir=$(INFRA_DIR) output -raw batch_job_definition_name) && \
 	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src \
 	$(VENV)/bin/python -m fares.submit --job-queue "$$QUEUE" --job-definition "$$JOB_DEF" $(if $(DATE),--date $(DATE),)
+
+status:
+	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src:ops \
+	$(VENV)/bin/python ops/opsctl.py status $(if $(DAYS),--days $(DAYS),)
+
+trace:
+	@test -n "$(FILE_ID)" || (echo "Usage: make trace FILE_ID=<supplier_id>/<file_name> [SINCE=15m]" && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src:ops \
+	$(VENV)/bin/python ops/opsctl.py trace "$(FILE_ID)" $(if $(SINCE),--since "$(SINCE)",)
+
+trace-run:
+	@test -n "$(DATE)" || (echo "Usage: make trace-run DATE=YYYY-MM-DD" && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src:ops \
+	$(VENV)/bin/python ops/opsctl.py trace-run "$(DATE)"
+
+redrive:
+	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src:ops \
+	$(VENV)/bin/python ops/opsctl.py redrive
+
+rerun:
+	@test -n "$(DATE)" || (echo "Usage: make rerun DATE=YYYY-MM-DD" && exit 1)
+	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src:ops \
+	$(VENV)/bin/python ops/opsctl.py rerun "$(DATE)"
+
+reset-demo:
+	AWS_PROFILE=$(AWS_PROFILE) AWS_DEFAULT_REGION=eu-west-2 PYTHONPATH=src:ops \
+	$(VENV)/bin/python ops/opsctl.py reset-demo $(if $(DATE),--date $(DATE),)

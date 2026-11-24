@@ -79,6 +79,16 @@ resource "aws_cloudwatch_event_target" "batch_job_failed_sns" {
   target_id = "${var.project_prefix}-alerts-sns"
   arn       = aws_sns_topic.alerts.arn
 
+  input_transformer {
+    input_paths = {
+      jobName   = "$.detail.jobName"
+      status    = "$.detail.status"
+      exitCode  = "$.detail.container.exitCode"
+      logStream = "$.detail.container.logStreamName"
+    }
+    input_template = "\"CICO fare job failed | job=<jobName> status=<status> exit_code=<exitCode> log_group=${aws_cloudwatch_log_group.fare_job.name} log_stream=<logStream>\""
+  }
+
   depends_on = [aws_sns_topic_policy.alerts]
 }
 

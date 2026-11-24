@@ -14,6 +14,7 @@ from common.schema import (
     event_sk,
     file_pk,
     parse_s3_key,
+    summarize_errors,
     validate_csv,
 )
 from common.stations import load_stations
@@ -70,6 +71,7 @@ def _update_file_status(
     stored_count: int,
     bad_row_count: int,
     reason: str | None = None,
+    reject_summary: list[str] | None = None,
 ) -> None:
     update_parts = [
         "#status = :status",
@@ -78,6 +80,7 @@ def _update_file_status(
         "bad_row_count = :bad_row_count",
         "updated_at = :updated_at",
     ]
+    remove_parts: list[str] = []
     expr_values: dict[str, Any] = {
         ":status": status,
         ":row_count": row_count,
@@ -89,9 +92,18 @@ def _update_file_status(
     if reason is not None:
         update_parts.append("reason = :reason")
         expr_values[":reason"] = reason
-        update_expr = f"SET {', '.join(update_parts)}"
     else:
-        update_expr = f"SET {', '.join(update_parts)} REMOVE reason"
+        remove_parts.append("reason")
+
+    if reject_summary:
+        update_parts.append("reject_summary = :reject_summary")
+        expr_values[":reject_summary"] = reject_summary
+    else:
+        remove_parts.append("reject_summary")
+
+    update_expr = f"SET {', '.join(update_parts)}"
+    if remove_parts:
+        update_expr = f"{update_expr} REMOVE {', '.join(remove_parts)}"
 
     table.update_item(
         Key={"pk": file_pk(file_id), "sk": FILE_STATUS_SK},
@@ -127,7 +139,15 @@ def _store_events(
             )
 
 
-def _process_s3_object(s3_client: Any, table: Any, *, bucket: str, key: str) -> None:
+def _process_s3_object(
+    s3_client: Any,
+    table: Any,
+    *,
+    bucket: str,
+    key: str,
+    attempt: int,
+    max_attempts: int,
+) -> None:
     supplier_id, file_name, file_id = parse_s3_key(key)
     _put_file_received(
         table,
@@ -152,6 +172,7 @@ def _process_s3_object(s3_client: Any, table: Any, *, bucket: str, key: str) -> 
     result = validate_csv(csv_text, load_stations())
     if result.missing_columns:
         reason = f"Missing required columns: {', '.join(result.missing_columns)}"
+        reject_summary = [f"missing required columns ({', '.join(result.missing_columns)})"]
         _update_file_status(
             table,
             file_id=file_id,
@@ -160,15 +181,20 @@ def _process_s3_object(s3_client: Any, table: Any, *, bucket: str, key: str) -> 
             stored_count=0,
             bad_row_count=0,
             reason=reason,
+            reject_summary=reject_summary,
         )
         log_event(
             "ERROR",
             reason,
             correlation_id=file_id,
             stage="failed",
+            attempt=attempt,
+            max_attempts=max_attempts,
             missing_columns=list(result.missing_columns),
         )
         raise _FileIngestError(reason)
+
+    reject_summary = summarize_errors(result.errors)
 
     log_event(
         "INFO",
@@ -194,14 +220,18 @@ def _process_s3_object(s3_client: Any, table: Any, *, bucket: str, key: str) -> 
             stored_count=0,
             bad_row_count=result.bad_row_count,
             reason=reason,
+            reject_summary=reject_summary,
         )
         log_event(
             "ERROR",
             reason,
             correlation_id=file_id,
             stage="failed",
+            attempt=attempt,
+            max_attempts=max_attempts,
             row_count=result.total_rows,
             bad_row_count=result.bad_row_count,
+            reject_summary=reject_summary,
             sample_errors=[err.reason for err in result.errors[:5]],
         )
         raise _FileIngestError(reason)
@@ -214,6 +244,7 @@ def _process_s3_object(s3_client: Any, table: Any, *, bucket: str, key: str) -> 
         row_count=result.total_rows,
         stored_count=len(result.events),
         bad_row_count=result.bad_row_count,
+        reject_summary=reject_summary or None,
     )
     log_event(
         "INFO",
@@ -230,11 +261,18 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, list[dict[s
     """Process SQS batch of S3 upload notifications with partial batch failure reporting."""
     s3_client = _get_s3_client()
     table = _get_table()
+    max_attempts = int(os.environ.get("MAX_ATTEMPTS", "3"))
     batch_item_failures: list[dict[str, str]] = []
 
     for sqs_record in event.get("Records", []):
         message_id = sqs_record["messageId"]
         correlation_id = message_id
+        raw_receive_count = (sqs_record.get("attributes") or {}).get("ApproximateReceiveCount", "1")
+        try:
+            attempt = int(raw_receive_count)
+        except (TypeError, ValueError):
+            attempt = 1
+
         try:
             body = json.loads(sqs_record["body"])
             if body.get("Event") == "s3:TestEvent":
@@ -254,7 +292,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, list[dict[s
                     _, _, correlation_id = parse_s3_key(key)
                 except ValueError:
                     correlation_id = message_id
-                _process_s3_object(s3_client, table, bucket=bucket, key=key)
+                _process_s3_object(
+                    s3_client,
+                    table,
+                    bucket=bucket,
+                    key=key,
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                )
         except _FileIngestError:
             batch_item_failures.append({"itemIdentifier": message_id})
         except Exception as exc:
@@ -263,6 +308,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, list[dict[s
                 f"Unexpected ingest failure: {exc}",
                 correlation_id=correlation_id,
                 stage="failed",
+                attempt=attempt,
+                max_attempts=max_attempts,
                 message_id=message_id,
             )
             batch_item_failures.append({"itemIdentifier": message_id})

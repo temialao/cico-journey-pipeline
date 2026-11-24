@@ -158,6 +158,7 @@ def test_more_than_half_bad_rows_fails_file_and_returns_batch_failure(aws_resour
     assert status["row_count"] == 20
     assert status["bad_row_count"] == 20
     assert status["reason"]
+    assert status["reject_summary"] == ["unknown station_code x20 (lds, hgt, don)"]
 
 
 def test_missing_required_column_fails_file_and_returns_batch_failure(aws_resources: dict) -> None:
@@ -259,3 +260,29 @@ def test_structured_json_logs_emitted_with_correlation_id_and_stage(
         assert entry["correlation_id"] == "supplier-a/events_good"
         assert "level" in entry
         assert "message" in entry
+
+
+def test_failed_log_includes_attempt_and_max_attempts(
+    aws_resources: dict, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MAX_ATTEMPTS", "3")
+    s3 = aws_resources["s3"]
+    bucket = aws_resources["landing_bucket"]
+    key = "incoming/supplier-b/events_lowercase_codes.csv"
+    s3.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=(DATA_DIR / "events_lowercase_codes.csv").read_bytes(),
+    )
+
+    event = _make_sqs_s3_event(bucket, key, message_id="msg-attempt")
+    event["Records"][0]["attributes"] = {"ApproximateReceiveCount": "3"}
+
+    result = lambda_handler(event, None)
+
+    assert result == {"batchItemFailures": [{"itemIdentifier": "msg-attempt"}]}
+    logs = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    failed_logs = [entry for entry in logs if entry["stage"] == "failed"]
+    assert len(failed_logs) == 1
+    assert failed_logs[0]["attempt"] == 3
+    assert failed_logs[0]["max_attempts"] == 3

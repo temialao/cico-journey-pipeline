@@ -9,7 +9,7 @@ resource "aws_sqs_queue" "ingest" {
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.ingest_dlq.arn
-    maxReceiveCount     = 3
+    maxReceiveCount     = var.ingest_max_receive_count
   })
 }
 

@@ -92,7 +92,8 @@ resource "aws_lambda_function" "ingest" {
 
   environment {
     variables = {
-      TABLE_NAME = aws_dynamodb_table.records.name
+      TABLE_NAME   = aws_dynamodb_table.records.name
+      MAX_ATTEMPTS = tostring(var.ingest_max_receive_count)
     }
   }
 

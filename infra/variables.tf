@@ -15,3 +15,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "ingest_max_receive_count" {
+  description = "Maximum SQS receive attempts before routing a failing file to the DLQ"
+  type        = number
+  default     = 3
+}
