@@ -7,6 +7,15 @@ from boto3.dynamodb.conditions import Key
 from ingest.handler import lambda_handler
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+BAD_STATIONS_CSV = "\n".join(
+    [
+        "event_id,customer_id,event_type,station_code,event_time",
+        "E1,C001,CHECK_IN,LDS,2026-11-18T08:00:00Z",
+        "E2,C001,CHECK_OUT,XXX,2026-11-18T08:30:00Z",
+        "E3,C002,CHECK_IN,YYY,2026-11-18T09:00:00Z",
+        "E4,C002,CHECK_OUT,ZZZ,2026-11-18T09:30:00Z",
+    ]
+).encode("utf-8")
 
 
 def _make_sqs_s3_event(
@@ -137,6 +146,30 @@ def test_more_than_half_bad_rows_fails_file_and_returns_batch_failure(aws_resour
     s3 = aws_resources["s3"]
     table = aws_resources["table"]
     bucket = aws_resources["landing_bucket"]
+    key = "incoming/supplier-b/events_bad.csv"
+
+    s3.put_object(Bucket=bucket, Key=key, Body=BAD_STATIONS_CSV)
+
+    result = lambda_handler(_make_sqs_s3_event(bucket, key, message_id="msg-bad"), None)
+
+    assert result == {"batchItemFailures": [{"itemIdentifier": "msg-bad"}]}
+
+    # No events should be stored for a failed feed
+    assert _query_day_events(table, "2026-11-18") == []
+
+    status = _get_file_status(table, "supplier-b/events_bad")
+    assert status is not None
+    assert status["status"] == "FAILED"
+    assert status["row_count"] == 4
+    assert status["bad_row_count"] == 3
+    assert status["reason"]
+    assert status["reject_summary"] == ["unknown station_code x3 (XXX, YYY, ZZZ)"]
+
+
+def test_lowercase_station_codes_rejected(aws_resources: dict) -> None:
+    s3 = aws_resources["s3"]
+    table = aws_resources["table"]
+    bucket = aws_resources["landing_bucket"]
     key = "incoming/supplier-b/events_lowercase_codes.csv"
 
     s3.put_object(
@@ -148,8 +181,6 @@ def test_more_than_half_bad_rows_fails_file_and_returns_batch_failure(aws_resour
     result = lambda_handler(_make_sqs_s3_event(bucket, key, message_id="msg-lower"), None)
 
     assert result == {"batchItemFailures": [{"itemIdentifier": "msg-lower"}]}
-
-    # No events should be stored for a failed feed
     assert _query_day_events(table, "2026-11-18") == []
 
     status = _get_file_status(table, "supplier-b/events_lowercase_codes")
@@ -157,7 +188,6 @@ def test_more_than_half_bad_rows_fails_file_and_returns_batch_failure(aws_resour
     assert status["status"] == "FAILED"
     assert status["row_count"] == 20
     assert status["bad_row_count"] == 20
-    assert status["reason"]
     assert status["reject_summary"] == ["unknown station_code x20 (lds, hgt, don)"]
 
 
@@ -215,14 +245,10 @@ def test_partial_batch_failure_isolates_bad_file_and_decodes_url_key(aws_resourc
     bucket = aws_resources["landing_bucket"]
 
     good_key = "incoming/supplier-a/events good+1.csv"
-    bad_key = "incoming/supplier-b/events_lowercase_codes.csv"
+    bad_key = "incoming/supplier-b/events_bad.csv"
 
     s3.put_object(Bucket=bucket, Key=good_key, Body=(DATA_DIR / "events_good.csv").read_bytes())
-    s3.put_object(
-        Bucket=bucket,
-        Key=bad_key,
-        Body=(DATA_DIR / "events_lowercase_codes.csv").read_bytes(),
-    )
+    s3.put_object(Bucket=bucket, Key=bad_key, Body=BAD_STATIONS_CSV)
 
     event = {
         "Records": [
@@ -237,7 +263,7 @@ def test_partial_batch_failure_isolates_bad_file_and_decodes_url_key(aws_resourc
     assert len(_query_day_events(table, "2026-11-18")) == 41
 
     good_status = _get_file_status(table, "supplier-a/events good+1")
-    bad_status = _get_file_status(table, "supplier-b/events_lowercase_codes")
+    bad_status = _get_file_status(table, "supplier-b/events_bad")
     assert good_status is not None and good_status["status"] == "PROCESSED"
     assert bad_status is not None and bad_status["status"] == "FAILED"
 
@@ -268,12 +294,8 @@ def test_failed_log_includes_attempt_and_max_attempts(
     monkeypatch.setenv("MAX_ATTEMPTS", "3")
     s3 = aws_resources["s3"]
     bucket = aws_resources["landing_bucket"]
-    key = "incoming/supplier-b/events_lowercase_codes.csv"
-    s3.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=(DATA_DIR / "events_lowercase_codes.csv").read_bytes(),
-    )
+    key = "incoming/supplier-b/events_bad.csv"
+    s3.put_object(Bucket=bucket, Key=key, Body=BAD_STATIONS_CSV)
 
     event = _make_sqs_s3_event(bucket, key, message_id="msg-attempt")
     event["Records"][0]["attributes"] = {"ApproximateReceiveCount": "3"}
