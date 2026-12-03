@@ -6,7 +6,6 @@ A demo check-in/check-out (CICO) rail ticketing pipeline built on AWS with Pytho
 
 > **Disclaimer:** All fares, customer IDs, passenger events, and revenue figures in this repository are completely made up for demonstration purposes and do not represent real rail fares or passenger data.
 
-- **Walkthrough video:** [Watch the demo video (placeholder)](TODO-add-demo-video-link)
 - **Operations runbook:** [RUNBOOK.md](RUNBOOK.md)
 
 ---
